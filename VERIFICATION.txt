@@ -1,0 +1,18 @@
+Verification completed 7 December 2026 using MATLAB R2026a.
+
+Original model and timestamped backup have identical SHA256 hashes:
+2077498007B1D3E46915C26B51E4E07BD58D726D1854E676C0438CCC79095718
+
+Both simulinkAdam_pluto and simulinkAdam_offline passed diagram update.
+Offline simulation: 6 accepted captures, 0 rejected captures.
+Every recovered payload was 10101010; 0 errors in 48 compared bits.
+Channel: delay 137 samples, CFO 8500 Hz, phase 0.7 rad, amplitude 0.6,
+and AWGN at 20 dB SNR relative to waveform power.
+
+Hardware model was opened in the desktop GUI and left stopped.
+No physical RF transmission or reception was executed.
+This test does not establish hardware BER or sustained streaming performance.
+
+Required products: MATLAB, Simulink, Communications Toolbox,
+DSP System Toolbox, Signal Processing Toolbox, and the Communications
+Toolbox Support Package for Analog Devices ADALM-Pluto Radio.

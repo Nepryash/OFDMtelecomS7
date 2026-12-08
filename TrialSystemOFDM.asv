@@ -1,0 +1,5 @@
+numBits = 32;
+bits = repmat([1 0], 1, 16);
+trellis = poly2trellis(1:2,bits);
+fprintf('numBits = %d\n', numBits);
+disp(numBits)
