@@ -1,5 +1,204 @@
+clear;
+clc;
+close all;
+
+%% Parameters
+sampleRate = 1e6;
+centerFrequency = 1.5e9;
+samplesPerSymbol = 4;
 numBits = 32;
-bits = repmat([1 0], 1, 16);
-trellis = poly2trellis(1:2,bits);
-fprintf('numBits = %d\n', numBits);
-disp(numBits)
+
+%% Generate input bits
+bits = repmat([1 0], 1, numBits/2);
+
+%% Convolutional encoding
+trellis = poly2trellis(7, [171 133]);
+
+encodedBits = convenc(bits, trellis);
+
+%% Interleaving
+interleavedBits = matintrlv(encodedBits, 8, 8);
+
+%% QPSK modulation
+txSymbols = pskmod(interleavedBits(:), 4, 0, ...
+    'gray', 'InputType', 'bit');
+
+%% Transmitter filter
+txFilter = comm.RaisedCosineTransmitFilter( ...
+    'Shape', 'Square root', ...
+    'RolloffFactor', 0.35, ...
+    'FilterSpanInSymbols', 10, ...
+    'OutputSamplesPerSymbol', samplesPerSymbol);
+
+%% Create waveform
+
+waveform = txFilter(txSymbols);
+txSpectrum = spectrumAnalyzer( ...
+    'SampleRate', sampleRate, ...
+    'Title', 'Transmitted Spectrum');
+
+txSpectrum(repmat(waveform,32,1));
+%% Configure transmitter
+tx = sdrtx('Pluto');
+
+tx.RadioID = 'usb:0';
+tx.BasebandSampleRate = sampleRate;
+tx.CenterFrequency = centerFrequency;
+tx.Gain = -30;
+
+%% Configure receiver
+rx = sdrrx('Pluto');
+
+rx.RadioID = 'usb:0';
+rx.BasebandSampleRate = sampleRate;
+rx.CenterFrequency = centerFrequency;
+rx.GainSource = 'Manual';
+rx.Gain = 35;
+rx.SamplesPerFrame = 10000;
+rx.OutputDataType = 'double';
+
+%% Start transmission and receive samples
+try
+    transmitRepeat(tx,waveform);
+
+    % Discard first capture
+    rx();
+
+    for counter = 1:20
+
+        [rxdata, datavalid, overflow] = rx();
+
+        if datavalid && ~overflow
+            break;
+        end
+
+    end
+
+catch ME
+    release(tx);
+    release(rx);
+    rethrow(ME);
+end
+
+%% Stop radio
+release(tx);
+release(rx);
+
+%% Check received data
+disp(datavalid)
+disp(overflow)
+
+if ~datavalid || overflow
+    error('No valid capture received');
+end
+
+%% Matched filter
+rxFilter = comm.RaisedCosineReceiveFilter( ...
+    'Shape', 'Square root', ...
+    'RolloffFactor', 0.35, ...
+    'FilterSpanInSymbols', 10, ...
+    'InputSamplesPerSymbol', samplesPerSymbol, ...
+    'DecimationFactor', samplesPerSymbol);
+filteredSamples = rxFilter(waveform);
+%% Channel estimation
+spectrum = spectrumAnalyzer('SampleRate', sampleRate);
+
+spectrum(rxdata);
+%% Extract and correct received symbols
+
+filteredSamples = receivedBits;
+
+%% QPSK demodulation
+receivedBits = pskdemod(receivedSymbols, 4, 0, ...
+    'gray', 'OutputType', 'bit');
+
+%% Deinterleaving
+%restoredBits = matdeintrlv(receivedBits, 8, 8);
+
+%% Viterbi decoding
+%decodedBits = vitdec(restoredBits, trellis, ...
+%    30, 'trunc', 'hard');
+
+%% Display bitstreams
+fprintf('Input bits:         ');
+fprintf('%d', bits);
+fprintf('\n');
+
+fprintf('Encoded bits:       ');
+fprintf('%d', encodedBits);
+fprintf('\n');
+
+fprintf('Interleaved bits:   ');
+fprintf('%d', interleavedBits);
+fprintf('\n');
+
+fprintf('Received bits:      ');
+fprintf('%d', receivedBits);
+fprintf('\n');
+
+fprintf('Deinterleaved bits: ');
+%fprintf('%d', restoredBits);
+fprintf('\n');
+
+fprintf('Decoded bits:       ');
+%fprintf('%d', decodedBits);
+fprintf('\n');
+
+%% Calculate bit error performance
+%numComparedBits = min(length(bits), length(decodedBits));
+%bitErrors = sum(bits(1:numComparedBits) ~= decodedBits(1:numComparedBits));
+%bitErrorRate = bitErrors / numComparedBits;
+scatterplot(txSymbols);
+title('Transmitted QPSK');
+
+%scatterplot(packet(L+1:end));
+title('Before channel correction');
+
+scatterplot(receivedSymbols);
+title('After channel correction');
+%% Display synchronization results
+%fprintf('Correlation score: %.3f\n', bestScore);
+%fprintf('Sampling position: %d\n', bestTiming);
+%fprintf('Preamble position: %d\n', bestStart);
+
+%% Plot transmitted and received constellations
+figure;
+
+subplot(1,2,1);
+scatter(real(txSymbols), imag(txSymbols), 60, 'filled');
+grid on;
+axis equal;
+xlim([-1.5 1.5]);
+ylim([-1.5 1.5]);
+xlabel('I');
+ylabel('Q');
+title('Transmitted QPSK');
+
+subplot(1,2,2);
+scatter(real(receivedSymbols), imag(receivedSymbols), ...
+    60, 'filled');
+grid on;
+axis equal;
+xlim([-1.5 1.5]);
+ylim([-1.5 1.5]);
+xlabel('I');
+ylabel('Q');
+title('Received QPSK');
+
+%% Plot transmitted and received waveforms
+figure;
+
+subplot(2,1,1);
+plot(abs(waveform));
+title('Transmitted waveform');
+xlabel('Samples');
+ylabel('Magnitude');
+grid on;
+
+subplot(2,1,2);
+plot(abs(rxdata(1:1000)));
+title('Received waveform');
+xlabel('Samples');
+ylabel('Magnitude');
+grid on;
+
