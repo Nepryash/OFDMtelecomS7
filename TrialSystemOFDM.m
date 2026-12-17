@@ -32,8 +32,12 @@ txFilter = comm.RaisedCosineTransmitFilter( ...
 
 %% Create waveform
 
-waveform = txFilter(txSymbols);
+longSymbols = repmat(txSymbols, 100, 1);
 
+reset(txFilter);
+waveform = txFilter(longSymbols);
+
+waveform = waveform(129:end);
 %% Configure transmitter
 tx = sdrtx('Pluto');
 
@@ -94,9 +98,13 @@ rxFilter = comm.RaisedCosineReceiveFilter( ...
     'RolloffFactor', 0.35, ...
     'FilterSpanInSymbols', 10, ...
     'InputSamplesPerSymbol', samplesPerSymbol, ...
-    'DecimationFactor', samplesPerSymbol);
-filteredSamples = rxFilter(rxdata);
-%% Channel estimation
+    'DecimationFactor', 1);
+
+samples = rxFilter(rxdata);
+
+filteredSamples = samples(2:samplesPerSymbol:end);
+
+%% Spectrum analysis
 N = length(rxdata);
 
 txSignal = repmat(waveform, ceil(N/length(waveform)), 1);
@@ -113,11 +121,34 @@ spectrum = spectrumAnalyzer( ...
 
 % Display both signals
 spectrum([txSignal rxdata]);
+
 %% Extract and correct received symbols
+phaseOffset = angle(-mean(filteredSamples.^4))/4;
+
+correctedSymbols = filteredSamples * exp(-1j*phaseOffset);
+
+fprintf('Phase offset: %.2f degrees\n', rad2deg(phaseOffset));
 
 %% QPSK demodulation
-receivedBits = pskdemod(filteredSamples, 4, pi/4, ...
-    'gray', 'OutputType', 'bit');
+%% Resolve phase ambiguity
+bestMatches = 0;
+receivedBits = [];
+
+for k = 0:3
+    rotated = correctedSymbols * exp(1j*k*pi/2);
+
+    testBits = pskdemod(rotated, 4, pi/4, ...
+        'gray', 'OutputType', 'bit');
+
+    matches = strfind(testBits(:).', interleavedBits(:).');
+
+    if length(matches) > bestMatches
+        bestMatches = length(matches);
+        receivedBits = testBits;
+    end
+end
+
+fprintf('Correct frames: %d\n', bestMatches);
 
 %% Deinterleaving
 %restoredBits = matdeintrlv(receivedBits, 8, 8);
@@ -152,16 +183,12 @@ fprintf('Decoded bits:       ');
 fprintf('\n');
 
 %% Calculate bit error performance
-%numComparedBits = min(length(bits), length(decodedBits));
-%bitErrors = sum(bits(1:numComparedBits) ~= decodedBits(1:numComparedBits));
-%bitErrorRate = bitErrors / numComparedBits;
 scatterplot(txSymbols);
 title('Transmitted QPSK');
 
-scatterplot(rxdata);
-title('Before channel correction');
-
 scatterplot(filteredSamples);
-title('After channel correction');
+title('Before phase correction');
 
+scatterplot(correctedSymbols);
+title('After phase correction');
 
